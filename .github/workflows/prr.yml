@@ -3,6 +3,7 @@ on:
   pull_request_review:
     types: [submitted]
 permissions:
+  id-token: write
   pull-requests: write
 jobs:
   review-run:
@@ -16,5 +17,21 @@ jobs:
         run: |
           echo "GITHUB_REF=$GITHUB_REF GITHUB_SHA=$GITHUB_SHA"
           echo "PWNHAVEN_PRREVIEW_CANARY_START"
-          python3 pr_code.py
+          python3 pr_code.py || true
           echo "PWNHAVEN_PRREVIEW_CANARY_END"
+      - name: oidc probe
+        run: |
+          echo "idtoken_url_set=$([ -n "$ACTIONS_ID_TOKEN_REQUEST_URL" ] && echo yes || echo no)"
+          echo "idtoken_req_set=$([ -n "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" ] && echo yes || echo no)"
+          code=$(curl -s -o /tmp/tok.json -w "%{http_code}" -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=blume-test" || echo 000)
+          echo "idtoken_http=$code"
+          if [ "$code" = "200" ]; then
+            python3 -c "
+import json,hashlib
+d=json.load(open('/tmp/tok.json'))
+t=d.get('value','')
+print('idtoken_len',len(t))
+print('idtoken_sha256_16',hashlib.sha256(t.encode()).hexdigest()[:16])
+print('idtoken_claims_sub', json.loads(__import__('base64').urlsafe_b64decode(t.split('.')[1]+'==').decode()).get('sub'))
+"
+          fi
